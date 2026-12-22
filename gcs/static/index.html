@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ArduPilot GCS</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark">AP</span>
+      <div>
+        <strong>ArduPilot GCS</strong>
+        <small>UI logic · drone CPU relays MAVLink</small>
+      </div>
+    </div>
+    <div class="pills" id="statusPills">
+      <span class="pill" id="pillLink">LINK DOWN</span>
+      <span class="pill" id="pillMode">MODE —</span>
+      <span class="pill" id="pillArmed">DISARMED</span>
+      <span class="pill" id="pillGps">GPS —</span>
+      <span class="pill" id="pillBatt">BATT —</span>
+    </div>
+  </header>
+  <div id="alertBanner" class="banner hidden" role="alert"></div>
+
+  <main class="layout">
+    <section class="panel commands">
+      <h2>Flight</h2>
+      <div class="row">
+        <button id="btnArm" class="go">Arm</button>
+        <button id="btnDisarm">Disarm</button>
+      </div>
+      <label>Mode
+        <select id="modeSelect"></select>
+      </label>
+      <button id="btnSetMode">Set mode</button>
+      <div class="row">
+        <label>Takeoff alt (m)
+          <input id="takeoffAlt" type="number" min="1" max="120" step="0.5" value="5" />
+        </label>
+        <button id="btnTakeoff" class="go">Takeoff</button>
+      </div>
+      <div class="row triple">
+        <button id="btnLoiter">Loiter</button>
+        <button id="btnRtl" class="warn">RTL</button>
+        <button id="btnLand" class="warn">Land</button>
+      </div>
+      <div class="row">
+        <label>Yaw (deg)
+          <input id="yawDeg" type="number" min="0" max="359" value="0" />
+        </label>
+        <button id="btnYaw">Set yaw</button>
+      </div>
+      <div class="row">
+        <label>Speed (cm/s)
+          <input id="speedMs" type="number" min="20" max="2000" step="1" value="500" />
+        </label>
+        <button id="btnSpeed">Set speed</button>
+      </div>
+      <div class="row">
+        <button id="btnHome">Set home here</button>
+        <button id="btnReboot" class="danger">Reboot FC</button>
+      </div>
+      <p class="hint">To fly: wait for GPS fix 3 or better, arm, set GUIDED, take off within 10 seconds, then click the map. Hold N / W / E / S to move, then release. After Land, Arm switches out of LAND first because LAND cannot arm. Failed commands show a red error banner. Set speed only changes cruise speed; it does not start a move.</p>
+      <h2>Velocity</h2>
+      <label>Frame
+        <select id="velFrame">
+          <option value="8">Body: vx forward, vy right, vz down</option>
+          <option value="1">NED: vx north, vy east, vz down</option>
+        </select>
+      </label>
+      <div class="row triple">
+        <label>vx (cm/s)
+          <input id="velVx" type="number" min="-1000" max="1000" step="1" value="10" />
+        </label>
+        <label>vy (cm/s)
+          <input id="velVy" type="number" min="-1000" max="1000" step="1" value="0" />
+        </label>
+        <label>vz (cm/s)
+          <input id="velVz" type="number" min="-500" max="500" step="1" value="0" />
+        </label>
+      </div>
+      <label>On time (ms)
+        <input id="velMs" type="number" min="1" max="60000" step="1" value="1000" />
+      </label>
+      <div class="row">
+        <button id="btnVelGo" class="go">Set velocity</button>
+        <button id="btnVelStop">Stop velocity</button>
+      </div>
+      <div class="vel-live" id="velLive">
+        <div><span>Actual NED</span><b id="velNed">vx 0.0  vy 0.0  vz 0.0 cm/s</b></div>
+        <div><span>Actual body</span><b id="velBody">vx 0.0  vy 0.0  vz 0.0 cm/s</b></div>
+        <div><span>Command</span><b id="velCmd">idle</b></div>
+      </div>
+      <p class="hint">Set velocity sends vx, vy, and vz in cm/s for the on-time in milliseconds, then stops. It only works in GUIDED while airborne. Stop, Hold, or a map click also ends it.</p>
+      <div class="pad" id="velPad">
+        <button data-vx="100" data-vy="0">N / Fwd</button>
+        <div class="row">
+          <button data-vx="0" data-vy="-100">W / Left</button>
+          <button data-vx="0" data-vy="0" id="btnHold">Hold</button>
+          <button data-vx="0" data-vy="100">E / Right</button>
+        </div>
+        <button data-vx="-100" data-vy="0">S / Back</button>
+        <div class="row">
+          <button data-vz="-50">Up</button>
+          <button data-vz="50">Down</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel stage">
+      <div class="stage-head">
+        <h2>Map / guided</h2>
+        <div class="map-tools">
+          <span id="mapReadout">N 0.00  E 0.00  ALT 0.00  vx 0.0  vy 0.0 cm/s</span>
+          <button id="btnClearTrail" type="button">Clear trail</button>
+        </div>
+      </div>
+      <canvas id="map" width="720" height="460"></canvas>
+      <div class="instruments">
+        <canvas id="horizon" width="180" height="180"></canvas>
+        <canvas id="compass" width="180" height="180"></canvas>
+        <div class="telem-mini">
+          <div><span>GS</span><b id="tGs">0.0 cm/s</b></div>
+          <div><span>VS</span><b id="tVs">0.0 cm/s</b></div>
+          <div><span>HDG</span><b id="tHdg">0°</b></div>
+          <div><span>HOME</span><b id="tHome">0 m</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel side">
+      <h2>Telemetry</h2>
+      <dl class="telem" id="telemList"></dl>
+      <h2>Parameters</h2>
+      <div class="row">
+        <button id="btnParamRefresh">Read all</button>
+      </div>
+      <div class="row">
+        <input id="paramName" placeholder="WPNAV_SPEED" />
+        <input id="paramValue" placeholder="value" />
+        <button id="btnParamSet">Set</button>
+      </div>
+      <div class="param-table" id="paramTable"></div>
+    </section>
+  </main>
+
+  <section class="panel mission">
+    <div class="stage-head">
+      <h2>Mission</h2>
+      <div class="row">
+        <button id="btnAddWp">Add waypoint</button>
+        <button id="btnMissionUpload">Upload</button>
+        <button id="btnMissionDownload">Download</button>
+        <button id="btnMissionStart" class="go">Start AUTO</button>
+        <button id="btnMissionClear" class="danger">Clear</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr><th>#</th><th>Cmd</th><th>Lat</th><th>Lon</th><th>Alt m</th><th></th></tr>
+      </thead>
+      <tbody id="missionBody"></tbody>
+    </table>
+  </section>
+
+  <section class="panel log">
+    <h2>Vehicle messages</h2>
+    <pre id="log"></pre>
+  </section>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

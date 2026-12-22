@@ -1,0 +1,93 @@
+:root {
+  --bg: #10141a;
+  --panel: #18202a;
+  --line: #2b3848;
+  --text: #e7eef6;
+  --muted: #8ea0b5;
+  --cyan: #3ec6d8;
+  --green: #3dcc8a;
+  --amber: #e0b14a;
+  --red: #e15b5b;
+  --go: #1f8f6a;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", sans-serif; }
+body { max-width: 1600px; margin: 0 auto; }
+button, input, select {
+  background: #0f1620; color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 10px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--cyan); }
+button.go { background: var(--go); border-color: #27a87d; }
+button.warn { background: #6a4a16; border-color: var(--amber); }
+button.danger { background: #6a2424; border-color: var(--red); }
+label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; flex: 1; }
+h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px; border-bottom: 1px solid var(--line); background: #0c1117;
+}
+.brand { display: flex; gap: 10px; align-items: center; }
+.brand small { display: block; color: var(--muted); }
+.mark {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  background: #12343c; color: var(--cyan); font-weight: 700; border-radius: 8px;
+}
+.banner {
+  margin: 10px 12px 0; padding: 10px 12px; border-radius: 8px;
+  background: #3a1c1c; color: #ffd0d0; border: 1px solid var(--red);
+}
+.banner.hidden { display: none; }
+.pills { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill { padding: 4px 8px; border-radius: 999px; background: #223041; color: var(--muted); font-size: 12px; }
+.pill.ok { background: #163528; color: var(--green); }
+.pill.bad { background: #3a1c1c; color: var(--red); }
+.pill.warn { background: #3a2e14; color: var(--amber); }
+
+.layout { display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(260px, 300px); gap: 12px; padding: 12px; }
+.commands button, .commands select, .commands input { width: 100%; }
+.commands .row button, .commands .row input, .commands .row label { width: auto; flex: 1; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.commands, .side { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; gap: 8px; align-items: end; }
+.row.triple button { flex: 1; }
+.hint { color: var(--muted); font-size: 12px; margin: 4px 0; }
+.vel-live { display: flex; flex-direction: column; gap: 6px; }
+.vel-live div { background: #121922; border-radius: 8px; padding: 8px; }
+.vel-live span { display: block; color: var(--muted); font-size: 11px; }
+.vel-live b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.pad { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.pad button { min-width: 72px; }
+.stage-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.map-tools { display: flex; align-items: center; gap: 8px; }
+.map-tools button { padding: 4px 8px; font-size: 12px; }
+#map, #horizon, #compass { width: 100%; background: #0c1218; border-radius: 8px; border: 1px solid var(--line); }
+#map {
+  width: min(100%, 460px);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  margin: 8px auto 0;
+  display: block;
+}
+.instruments { display: flex; gap: 12px; margin-top: 10px; align-items: center; }
+#horizon, #compass { width: 180px; height: 180px; }
+.telem-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
+.telem-mini div { background: #121922; border-radius: 8px; padding: 8px; }
+.telem-mini span { display: block; color: var(--muted); font-size: 11px; }
+.telem { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 0; }
+.telem dt { color: var(--muted); font-size: 11px; }
+.telem dd { margin: 0 0 6px; font-variant-numeric: tabular-nums; }
+.param-table { max-height: 220px; overflow: auto; font-size: 12px; }
+.param-table div { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 3px 0; }
+.mission, .log { margin: 0 12px 12px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px; border-bottom: 1px solid var(--line); }
+td input { width: 100%; }
+#log { height: 140px; overflow: auto; margin: 0; color: #c5d4e4; white-space: pre-wrap; }
+
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 1fr; }
+}
