@@ -1,4 +1,5 @@
 .venv/
+maps/
 __pycache__/
 *.pyc
 *.pyo

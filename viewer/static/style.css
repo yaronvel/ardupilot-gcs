@@ -1,0 +1,66 @@
+:root {
+  --bg: #10141a;
+  --panel: #18202a;
+  --line: #2b3848;
+  --text: #e7eef6;
+  --muted: #8ea0b5;
+  --cyan: #3ec6d8;
+  --green: #3dcc8a;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", sans-serif; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px; border-bottom: 1px solid var(--line); background: #0c1117;
+}
+.brand { display: flex; gap: 10px; align-items: center; }
+.brand small { display: block; color: var(--muted); }
+.mark {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  background: #12343c; color: var(--cyan); font-weight: 700; border-radius: 8px;
+}
+.pill {
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--muted);
+}
+.pill.live { color: var(--green); border-color: #245c45; }
+.crash {
+  margin: 10px 12px 0; padding: 10px 12px; border-radius: 8px;
+  background: #4a1d1d; color: #ffd0d0; border: 1px solid #8a3030;
+}
+main { display: grid; grid-template-columns: 1fr 280px; height: calc(100% - 62px); }
+body:has(.crash:not([hidden])) main { height: calc(100% - 112px); }
+.stage { position: relative; min-height: 0; }
+canvas { width: 100%; height: 100%; display: block; background: #0b1016; }
+.hint {
+  position: absolute; left: 12px; bottom: 12px; color: var(--muted);
+  background: rgba(12, 17, 23, 0.75); padding: 6px 8px; border-radius: 6px;
+}
+aside { border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow: auto; }
+h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+dl { margin: 0 0 18px; }
+dl div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #223040; }
+dt { color: var(--muted); }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.note { color: var(--muted); font-size: 12px; }
+#lioToggle {
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #2f6d7a;
+  border-radius: 8px;
+  background: #12343c;
+  color: var(--cyan);
+  font: inherit;
+  cursor: pointer;
+}
+#lioToggle.off {
+  border-color: #8a5a20;
+  background: #3a2a12;
+  color: #f0c36a;
+}
+#lioToggle:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+}

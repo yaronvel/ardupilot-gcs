@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Office flight viewer</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">3D</div>
+      <div>
+        <strong>Office flight viewer</strong>
+        <small>Pi controls the aircraft. This page can enable or disable FAST-LIO2.</small>
+      </div>
+    </div>
+    <div id="link" class="pill">connecting</div>
+  </header>
+  <div id="crash" class="crash" hidden></div>
+  <main>
+    <section class="stage">
+      <canvas id="view"></canvas>
+      <div class="hint">Drag to orbit. Scroll to zoom. Mid-360S hits are drawn as points.</div>
+    </section>
+    <aside>
+      <h2>Flight</h2>
+      <dl>
+        <div><dt>Armed</dt><dd id="armed">-</dd></div>
+        <div><dt>Mode</dt><dd id="mode">-</dd></div>
+        <div><dt>East x</dt><dd id="x">-</dd></div>
+        <div><dt>North y</dt><dd id="y">-</dd></div>
+        <div><dt>Up z</dt><dd id="z">-</dd></div>
+        <div><dt>Yaw</dt><dd id="yaw">-</dd></div>
+        <div><dt>Nav source</dt><dd id="posSource">-</dd></div>
+        <div><dt>Nav x</dt><dd id="estX">-</dd></div>
+        <div><dt>Nav y</dt><dd id="estY">-</dd></div>
+        <div><dt>Nav z</dt><dd id="estZ">-</dd></div>
+      </dl>
+      <button id="lioToggle" type="button">Disable FAST-LIO2</button>
+      <p class="note" id="lioNote">FAST-LIO2 is on. If it is disabled or not working, x, y, z come from noisy optical flow.</p>
+      <h2>Mid-360S</h2>
+      <dl>
+        <div><dt>Points sent</dt><dd id="lidarCount">-</dd></div>
+        <div><dt>IMU samples</dt><dd id="imuCount">-</dd></div>
+        <div><dt>Visible hits</dt><dd id="hitCount">-</dd></div>
+      </dl>
+      <p class="note">Lidar packets leave the simulator on the Mid-360S UDP ports and are consumed by the Raspberry Pi skeleton.</p>
+      <p class="note"><a href="/map">Review FAST-LIO2 map</a> after the office traverse finishes.</p>
+    </aside>
+  </main>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
