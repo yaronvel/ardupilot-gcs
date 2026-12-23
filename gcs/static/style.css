@@ -21,15 +21,23 @@ button, input, select {
 button { cursor: pointer; }
 button:hover { border-color: var(--cyan); }
 button.go { background: var(--go); border-color: #27a87d; }
+button.go.holding { background: #146b4e; border-color: #7dffc3; color: #eafff4; }
 button.warn { background: #6a4a16; border-color: var(--amber); }
 button.danger { background: #6a2424; border-color: var(--red); }
+button.abort {
+  background: #b42323; border-color: #ff6b6b; color: #fff;
+  font-weight: 800; letter-spacing: 0.04em; padding: 10px 14px;
+}
+button.abort:hover { border-color: #fff; }
 label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; flex: 1; }
 h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
 .topbar {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding: 12px 16px; border-bottom: 1px solid var(--line); background: #0c1117;
 }
+.topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.topbar-right .abort { width: auto; white-space: nowrap; }
 .brand { display: flex; gap: 10px; align-items: center; }
 .brand small { display: block; color: var(--muted); }
 .mark {

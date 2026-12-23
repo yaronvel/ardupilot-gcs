@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ArduPilot GCS</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=lidar1" />
 </head>
 <body>
   <header class="topbar">
@@ -15,12 +15,16 @@
         <small>UI logic · drone CPU relays MAVLink</small>
       </div>
     </div>
-    <div class="pills" id="statusPills">
-      <span class="pill" id="pillLink">LINK DOWN</span>
-      <span class="pill" id="pillMode">MODE —</span>
-      <span class="pill" id="pillArmed">DISARMED</span>
-      <span class="pill" id="pillGps">GPS —</span>
-      <span class="pill" id="pillBatt">BATT —</span>
+    <div class="topbar-right">
+      <div class="pills" id="statusPills">
+        <span class="pill" id="pillLink">LINK DOWN</span>
+        <span class="pill" id="pillMode">MODE —</span>
+        <span class="pill" id="pillArmed">DISARMED</span>
+        <span class="pill" id="pillGps">GPS —</span>
+        <span class="pill" id="pillHover">HOVER IDLE</span>
+        <span class="pill" id="pillBatt">BATT —</span>
+      </div>
+      <button id="btnAbort" class="abort" type="button">ABORT / STOP ENGINES</button>
     </div>
   </header>
   <div id="alertBanner" class="banner hidden" role="alert"></div>
@@ -32,6 +36,7 @@
         <button id="btnArm" class="go">Arm</button>
         <button id="btnDisarm">Disarm</button>
       </div>
+      <button id="btnAbortPanel" class="abort" type="button">ABORT / STOP ENGINES</button>
       <label>Mode
         <select id="modeSelect"></select>
       </label>
@@ -41,7 +46,9 @@
           <input id="takeoffAlt" type="number" min="1" max="120" step="0.5" value="5" />
         </label>
         <button id="btnTakeoff" class="go">Takeoff</button>
+        <button id="btnHover" class="go">Hover</button>
       </div>
+      <p id="hoverStatus" class="hint">Hover idle. The button turns HOVERING only after the vehicle accepts GUIDED.</p>
       <div class="row triple">
         <button id="btnLoiter">Loiter</button>
         <button id="btnRtl" class="warn">RTL</button>
@@ -63,7 +70,7 @@
         <button id="btnHome">Set home here</button>
         <button id="btnReboot" class="danger">Reboot FC</button>
       </div>
-      <p class="hint">To fly: wait for GPS fix 3 or better, arm, set GUIDED, take off within 10 seconds, then click the map. Hold N / W / E / S to move, then release. After Land, Arm switches out of LAND first because LAND cannot arm. Failed commands show a red error banner. Set speed only changes cruise speed; it does not start a move.</p>
+      <p class="hint">ABORT / STOP ENGINES force-disarms immediately, even in the air, and cancels every other command. Esc does the same. To fly: wait until the pill says LIDAR pos, arm, set GUIDED, take off, then click Hover or the map. The Pi sends lidar XYZ to ArduPilot. This page still owns arm, takeoff, hover, and the other flight commands. Hold N / W / E / S to move, then release. After Land, Arm switches out of LAND first because LAND cannot arm. Failed commands show a red error banner. Set speed only changes cruise speed; it does not start a move.</p>
       <h2>Velocity</h2>
       <label>Frame
         <select id="velFrame">
@@ -94,7 +101,7 @@
         <div><span>Actual body</span><b id="velBody">vx 0.0  vy 0.0  vz 0.0 cm/s</b></div>
         <div><span>Command</span><b id="velCmd">idle</b></div>
       </div>
-      <p class="hint">Set velocity sends vx, vy, and vz in cm/s for the on-time in milliseconds, then stops. It only works in GUIDED while airborne. Stop, Hold, or a map click also ends it.</p>
+      <p class="hint">Set velocity sends vx, vy, and vz in cm/s for the on-time in milliseconds, then stops. It only works in GUIDED while airborne. Stop, Hover, Hold, or a map click also ends it.</p>
       <div class="pad" id="velPad">
         <button data-vx="100" data-vy="0">N / Fwd</button>
         <div class="row">
@@ -171,6 +178,6 @@
     <pre id="log"></pre>
   </section>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=lidar1"></script>
 </body>
 </html>

@@ -27,7 +27,10 @@ RELAY_PORT = 8765
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(
+        STATIC / "index.html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.websocket("/ws")

@@ -57,6 +57,31 @@ python run.py --no-sim --master udp:127.0.0.1:14550
 
 The relay never arms, takes off, or changes mode on its own. It encodes the MAVLink messages the UI asked for and returns telemetry.
 
+On a Raspberry Pi 5 the GPIO UART is `/dev/ttyAMA0`, not `/dev/serial0`.
+
+## Livox pose feed instead of GPS
+
+The web UI still owns arm, takeoff, hover, and the other flight commands. The Raspberry Pi only reads the Livox Mid-360S, estimates XYZ with FAST-LIO2, and sends that pose to ArduPilot as ExternalNav.
+
+On the flight controller:
+
+```bash
+python param.py set GPS1_TYPE=0 VISO_TYPE=1 EK3_SRC1_POSXY=6 EK3_SRC1_VELXY=6 EK3_SRC1_POSZ=6 EK3_SRC1_VELZ=0 EK3_SRC1_YAW=1
+```
+
+Reboot the flight controller after those parameters are set.
+
+On the Pi, keep the relay on the flight-controller UART, then start the pose feed. The lidar Ethernet address is usually `192.168.1.1xx`. `--host-ip` must be the Pi address on that same lidar network, not the Wi-Fi address:
+
+```bash
+python relay/relay.py --master /dev/ttyAMA0 --baud 921600 --port 8765
+python drone/pose_feed.py --lidar-ip 192.168.1.12 --host-ip 192.168.1.5
+```
+
+Wait until the pose feed prints a steady NED position and the UI pill says `LIDAR pos`. Then use the same web UI to arm, take off, and hover.
+
+The UI sets an EKF origin automatically when GPS is unavailable. The pose feed also requests that origin, because ArduPilot will not fuse ExternalNav without one.
+
 ## Set parameters from the command line
 
 Start SITL and the GCS first, then set or read parameters:

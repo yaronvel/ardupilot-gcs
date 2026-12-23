@@ -43,7 +43,14 @@ const MSG_INTERVALS = [
   [49, 1],    // GPS_GLOBAL_ORIGIN
   [193, 2],   // EKF_STATUS_REPORT
   [42, 2],    // MISSION_CURRENT
+  [100, 5],   // OPTICAL_FLOW
+  [132, 5],   // DISTANCE_SENSOR
 ];
+
+const EKF_POS_HORIZ_REL = 8;
+const EKF_CONST_POS_MODE = 128;
+const EKF_UNINITIALIZED = 1024;
+const DEFAULT_ORIGIN = { lat: 32.0853, lon: 34.7818, alt: 50 };
 
 const MAP_SPAN_M = 4;
 const CMS_PER_MS = 100;
@@ -67,14 +74,21 @@ const state = {
   armed: false,
   mode: null,
   lat: null, lon: null, altRel: 0, altAmsl: 0,
-  north: 0, east: 0,
+  north: 0, east: 0, down: 0,
+  lastLocalAt: 0,
+  streamsRequestedAt: 0,
   vn: 0, ve: 0, vd: 0,
   roll: 0, pitch: 0, yaw: 0,
   heading: 0, gs: 0, vs: 0,
   batteryV: null, batteryPct: null,
   gpsFix: 0, sats: 0,
   homeLat: null, homeLon: null,
+  originLat: null, originLon: null,
+  originRequestedAt: 0,
+  originUnsupported: false,
   ekf: null,
+  flowQuality: null,
+  rangeM: null,
   missionSeq: 0,
   params: {},
   mission: [],
@@ -86,6 +100,11 @@ const state = {
   lastFcAt: 0,
   missionSeededFromGps: false,
   trail: [],
+  commandEpoch: 0,
+  aborting: false,
+  hover: "idle",
+  hoverAt: 0,
+  hoverNote: "Hover idle",
 };
 
 const CMD_NAMES = {
@@ -146,6 +165,56 @@ function modeName() {
   return MODE_NAMES[state.mode] || String(state.mode ?? "unknown");
 }
 
+function hasGpsFix() {
+  return state.gpsFix >= 3 && state.lat != null && !(state.lat === 0 && state.lon === 0);
+}
+
+function localPositionFresh() {
+  return state.lastLocalAt > 0 && (Date.now() - state.lastLocalAt) < 1500;
+}
+
+function localPositionSane() {
+  if (hasGpsFix()) return true;
+  return Math.hypot(state.north, state.east) <= 100;
+}
+
+function hasEkfPosition() {
+  if (state.ekf == null) return false;
+  if (state.ekf & EKF_UNINITIALIZED) return false;
+  if (state.ekf & EKF_CONST_POS_MODE) return false;
+  if (!Boolean(state.ekf & EKF_POS_HORIZ_REL)) return false;
+  return localPositionFresh() && localPositionSane();
+}
+
+function hasPosition() {
+  return hasGpsFix() || hasEkfPosition();
+}
+
+function positionWaitMessage(action) {
+  if (!localPositionFresh()) {
+    return `${action}: wait for a fresh position estimate from the lidar pose feed.`;
+  }
+  if (!localPositionSane()) {
+    return `${action}: lidar position is not usable (N ${state.north.toFixed(1)} E ${state.east.toFixed(1)}). Restart the pose feed and wait until N/E are near zero.`;
+  }
+  return `${action}: wait for a position estimate from GPS or the lidar pose feed. The Pi must be sending XYZ to ArduPilot, and the EKF needs an origin.`;
+}
+
+function ensureEkfOrigin() {
+  if (hasGpsFix() || hasEkfPosition() || state.originLat != null || state.homeLat != null) return;
+  if (!state.connected || state.originUnsupported) return;
+  if (state.originRequestedAt && Date.now() - state.originRequestedAt < 3000) return;
+  state.originRequestedAt = Date.now();
+  send("SET_GPS_GLOBAL_ORIGIN", {
+    target_system: state.targetSystem,
+    latitude: Math.round(DEFAULT_ORIGIN.lat * 1e7),
+    longitude: Math.round(DEFAULT_ORIGIN.lon * 1e7),
+    altitude: Math.round(DEFAULT_ORIGIN.alt * 1000),
+    time_usec: 0,
+  });
+  log("Requested EKF origin for lidar flight");
+}
+
 function recentFcText() {
   if (!state.lastFcText || Date.now() - state.lastFcAt > 4000) return "";
   return ` Vehicle said: ${state.lastFcText}`;
@@ -156,7 +225,7 @@ function explainFailure(command, result) {
   const resultText = RESULT_NAMES[result] || `result ${result}`;
   let hint = "";
   if (command === MAV.CMD_DO_SET_MODE) {
-    hint = " GUIDED needs a position estimate. Wait until GPS is locked and the vehicle reports it is using GPS, then set GUIDED again.";
+    hint = " GUIDED needs a position estimate from GPS or the lidar pose feed. Wait until the EKF has horizontal position, then set GUIDED again.";
   } else if (command === MAV.CMD_NAV_TAKEOFF) {
     hint = state.altRel >= 1
       ? " The vehicle is already in the air. Click the map to move."
@@ -164,7 +233,7 @@ function explainFailure(command, result) {
   } else if (command === MAV.CMD_DO_CHANGE_SPEED) {
     hint = ` Current mode is ${modeName()}. Set speed works only in GUIDED, AUTO, RTL, or FOLLOW.`;
   } else if (command === MAV.CMD_COMPONENT_ARM_DISARM) {
-    hint = ` Current mode is ${modeName()}. LAND, RTL, CIRCLE, BRAKE, and SMART_RTL cannot arm. Switch to GUIDED or STABILIZE first, and wait for GPS if the vehicle is still initializing.`;
+    hint = ` Current mode is ${modeName()}. LAND, RTL, CIRCLE, BRAKE, and SMART_RTL cannot arm. Switch to GUIDED or STABILIZE first, and wait for a GPS or lidar position estimate if the vehicle is still initializing.`;
   } else if (command === MAV.CMD_CONDITION_YAW) {
     hint = " Yaw needs a mode that accepts a heading command, usually GUIDED.";
   }
@@ -179,12 +248,13 @@ function log(line) {
   logEl.textContent = `[${t}] ${line}\n` + logEl.textContent;
 }
 
-function send(msg, fields) {
+function send(msg, fields, opts = {}) {
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+  if (state.aborting && !opts.priority && msg !== "HEARTBEAT") return;
   state.ws.send(JSON.stringify({ type: "send", msg, fields }));
 }
 
-function cmdLong(command, params = {}) {
+function cmdLong(command, params = {}, opts = {}) {
   send("COMMAND_LONG", {
     target_system: state.targetSystem,
     target_component: state.targetComponent,
@@ -197,7 +267,7 @@ function cmdLong(command, params = {}) {
     param5: params.p5 ?? 0,
     param6: params.p6 ?? 0,
     param7: params.p7 ?? 0,
-  });
+  }, opts);
 }
 
 function heartbeat() {
@@ -212,6 +282,7 @@ function heartbeat() {
 }
 
 function requestStreams() {
+  state.streamsRequestedAt = Date.now();
   send("REQUEST_DATA_STREAM", {
     target_system: state.targetSystem,
     target_component: state.targetComponent,
@@ -257,11 +328,13 @@ function arm(force = false) {
     sendArm(force);
     return;
   }
-  const nextMode = state.gpsFix >= 3 ? "GUIDED" : "STABILIZE";
+  const nextMode = hasPosition() ? "GUIDED" : "STABILIZE";
   log(`Arm: ${modeName()} is not armable, switching to ${nextMode}`);
   setMode(nextMode);
   const started = Date.now();
+  const epoch = state.commandEpoch;
   const waitArmable = () => {
+    if (epoch !== state.commandEpoch || state.aborting) return;
     if (ARMABLE_MODES.has(state.mode)) {
       sendArm(force);
       return;
@@ -284,6 +357,30 @@ function disarm(force = false) {
   log("Disarm requested");
 }
 
+function abortFlight() {
+  state.commandEpoch += 1;
+  state.aborting = true;
+  clearVelocityTimer();
+  state.velocity.active = false;
+  state.velocity.vx = 0;
+  state.velocity.vy = 0;
+  state.velocity.vz = 0;
+  state.velocity.until = 0;
+  markHover("idle", "Hover cancelled by abort");
+  const sendKill = () => {
+    cmdLong(MAV.CMD_COMPONENT_ARM_DISARM, { p1: 0, p2: 21196 }, { priority: true });
+  };
+  sendKill();
+  setTimeout(sendKill, 80);
+  setTimeout(sendKill, 200);
+  setTimeout(sendKill, 400);
+  log("ABORT: force disarm, engines stop");
+  showError("ABORT: force disarm sent. Engines stop even in the air.");
+  setTimeout(() => {
+    state.aborting = false;
+  }, 1200);
+}
+
 function takeoff() {
   const alt = Number($("takeoffAlt").value);
   if (!state.armed) {
@@ -294,8 +391,9 @@ function takeoff() {
     showError("Takeoff refused: already in the air. Click the map to move.");
     return;
   }
-  if (state.gpsFix < 3 || state.lat == null) {
-    showError("Takeoff refused: wait until GPS has a 3D fix.");
+  if (!hasPosition()) {
+    ensureEkfOrigin();
+    showError(positionWaitMessage("Takeoff refused"));
     return;
   }
   if (!(alt > 0)) {
@@ -306,14 +404,16 @@ function takeoff() {
   clearError();
   setMode("GUIDED");
   const started = Date.now();
+  const epoch = state.commandEpoch;
   const waitGuided = () => {
+    if (epoch !== state.commandEpoch || state.aborting) return;
     if (state.mode === COPTER_MODES.GUIDED) {
       cmdLong(MAV.CMD_NAV_TAKEOFF, { p7: alt });
       log(`Takeoff ${alt} m`);
       return;
     }
     if (Date.now() - started > 2500) {
-      showError(`Takeoff not sent: mode is still ${modeName()}. Wait for GPS, set GUIDED, then take off.`);
+      showError(`Takeoff not sent: mode is still ${modeName()}. Wait for a position estimate, set GUIDED, then take off.`);
       return;
     }
     setTimeout(waitGuided, 150);
@@ -321,7 +421,68 @@ function takeoff() {
   setTimeout(waitGuided, 150);
 }
 
-function guidedGoto(lat, lon, alt) {
+function markHover(status, note) {
+  state.hover = status;
+  state.hoverAt = Date.now();
+  state.hoverNote = note;
+}
+
+function sendHoverHold() {
+  send("SET_POSITION_TARGET_LOCAL_NED", {
+    time_boot_ms: 0,
+    target_system: state.targetSystem,
+    target_component: state.targetComponent,
+    coordinate_frame: MAV.FRAME_LOCAL_NED,
+    type_mask: 0b0000111111111000,
+    x: state.north,
+    y: state.east,
+    z: state.down,
+    vx: 0, vy: 0, vz: 0, afx: 0, afy: 0, afz: 0, yaw: 0, yaw_rate: 0,
+  });
+}
+
+function updateHoverFromVehicle() {
+  if (state.hover === "waiting") {
+    if (state.mode === COPTER_MODES.GUIDED && hasPosition() && state.armed) {
+      sendHoverHold();
+      markHover("holding", `Hover holding at N ${state.north.toFixed(2)} E ${state.east.toFixed(2)} alt ${(-state.down).toFixed(2)} m`);
+      clearError();
+      log(state.hoverNote);
+      return;
+    }
+    if (Date.now() - state.hoverAt > 2500) {
+      const why = hasPosition()
+        ? `mode is still ${modeName()}`
+        : "the EKF has no position estimate";
+      markHover("refused", `Hover refused: ${why}. Wait until the lidar position is steady, then click Hover again.`);
+      showError(state.hoverNote);
+    }
+  } else if (state.hover === "holding" && (!state.armed || state.mode !== COPTER_MODES.GUIDED)) {
+    markHover("idle", "Hover ended");
+  }
+}
+
+function hover() {
+  stopVelocityStream();
+  if (!state.armed) {
+    markHover("refused", "Hover refused: arm the vehicle first.");
+    showError(state.hoverNote);
+    return;
+  }
+  if (!hasPosition()) {
+    ensureEkfOrigin();
+    markHover("refused", positionWaitMessage("Hover refused"));
+    showError(state.hoverNote);
+    return;
+  }
+  clearError();
+  markHover("waiting", "Hover requested. Waiting for GUIDED.");
+  log(state.hoverNote);
+  if (state.mode !== COPTER_MODES.GUIDED) setMode("GUIDED");
+  else updateHoverFromVehicle();
+}
+
+function guidedGotoNed(north, east, alt) {
   if (!state.armed) {
     showError("Map move refused: arm, set GUIDED, and take off first.");
     return;
@@ -330,24 +491,25 @@ function guidedGoto(lat, lon, alt) {
     showError("Map move refused: take off first, then click the map.");
     return;
   }
-  if (state.lat == null || state.lon == null || state.gpsFix < 3) {
-    showError("Map move refused: wait until GPS has a 3D fix.");
+  if (!hasPosition()) {
+    ensureEkfOrigin();
+    showError(positionWaitMessage("Map move refused"));
     return;
   }
   if (state.mode !== COPTER_MODES.GUIDED) setMode("GUIDED");
   stopVelocityStream();
-  send("SET_POSITION_TARGET_GLOBAL_INT", {
+  send("SET_POSITION_TARGET_LOCAL_NED", {
     time_boot_ms: 0,
     target_system: state.targetSystem,
     target_component: state.targetComponent,
-    coordinate_frame: MAV.FRAME_GLOBAL_RELATIVE_ALT_INT,
+    coordinate_frame: MAV.FRAME_LOCAL_NED,
     type_mask: 0b0000111111111000,
-    lat_int: Math.round(lat * 1e7),
-    lon_int: Math.round(lon * 1e7),
-    alt,
+    x: north,
+    y: east,
+    z: state.down,
     vx: 0, vy: 0, vz: 0, afx: 0, afy: 0, afz: 0, yaw: 0, yaw_rate: 0,
   });
-  log(`Guided goto ${lat.toFixed(6)}, ${lon.toFixed(6)} alt ${alt.toFixed(1)}`);
+  log(`Guided goto N ${north.toFixed(2)} E ${east.toFixed(2)} hold z ${state.down.toFixed(2)}`);
 }
 
 function clearVelocityTimer() {
@@ -369,6 +531,7 @@ function stopVelocityStream() {
 }
 
 function sendVelocity() {
+  if (state.aborting) return;
   if (!state.velocity.active) return;
   if (state.velocity.until && Date.now() >= state.velocity.until) {
     stopVelocityStream();
@@ -406,6 +569,9 @@ function nedToBody(vn, ve, yaw) {
 }
 
 function mapOrigin() {
+  if (state.originLat != null && state.originLon != null) {
+    return [state.originLat, state.originLon];
+  }
   if (state.homeLat != null && state.homeLon != null) {
     return [state.homeLat, state.homeLon];
   }
@@ -526,10 +692,13 @@ function onMavlink(payload) {
   switch (payload.msg) {
     case "HEARTBEAT":
       if (f.autopilot === 3 || f.type === 2) {
+        const gap = state.lastHb ? Date.now() - state.lastHb : 0;
         state.connected = true;
         state.lastHb = Date.now();
         state.armed = Boolean(f.base_mode & 128);
         state.mode = f.custom_mode;
+        if (gap > 2500) requestStreams();
+        updateHoverFromVehicle();
       }
       break;
     case "SYS_STATUS":
@@ -551,6 +720,8 @@ function onMavlink(payload) {
     case "LOCAL_POSITION_NED":
       state.north = f.x;
       state.east = f.y;
+      state.down = f.z;
+      state.lastLocalAt = Date.now();
       state.vn = f.vx;
       state.ve = f.vy;
       state.vd = f.vz;
@@ -567,15 +738,30 @@ function onMavlink(payload) {
       state.heading = f.heading;
       break;
     case "HOME_POSITION":
+      state.homeLat = f.latitude / 1e7;
+      state.homeLon = f.longitude / 1e7;
+      if (!state.missionSeededFromGps) defaultMission();
+      break;
     case "GPS_GLOBAL_ORIGIN":
-      if (payload.msg === "HOME_POSITION" || state.homeLat == null) {
-        state.homeLat = f.latitude / 1e7;
-        state.homeLon = f.longitude / 1e7;
-        if (!state.missionSeededFromGps) defaultMission();
+      state.originLat = f.latitude / 1e7;
+      state.originLon = f.longitude / 1e7;
+      if (state.homeLat == null) {
+        state.homeLat = state.originLat;
+        state.homeLon = state.originLon;
       }
+      if (!state.missionSeededFromGps) defaultMission();
       break;
     case "EKF_STATUS_REPORT":
       state.ekf = f.flags;
+      break;
+    case "OPTICAL_FLOW":
+      state.flowQuality = f.quality;
+      if (f.ground_distance > 0) state.rangeM = f.ground_distance;
+      break;
+    case "DISTANCE_SENSOR":
+      if (f.orientation === 25 || f.orientation === 0) {
+        state.rangeM = f.current_distance / 100;
+      }
       break;
     case "MISSION_CURRENT":
       state.missionSeq = f.seq;
@@ -584,7 +770,12 @@ function onMavlink(payload) {
       state.lastFcText = f.text;
       state.lastFcAt = Date.now();
       log(`FC: ${f.text}`);
-      if ((f.severity ?? 6) <= 4 || /fail|denied|reject|error|armable|prearm/i.test(f.text || "")) showError(f.text);
+      if (state.hover === "waiting" && /guided failed|requires position|not armable|need position/i.test(f.text || "")) {
+        markHover("refused", `Hover refused: ${f.text}. Wait until the lidar position is steady, then click Hover again.`);
+        showError(state.hoverNote);
+      } else if ((f.severity ?? 6) <= 4 || /fail|denied|reject|error|armable|prearm/i.test(f.text || "")) {
+        showError(f.text);
+      }
       break;
     case "COMMAND_ACK":
       if (
@@ -669,10 +860,31 @@ function setPill(id, text, cls) {
 function renderStatus() {
   const age = state.lastHb ? (Date.now() - state.lastHb) / 1000 : 99;
   const live = age < 2.5;
+  const hoverCls = state.hover === "holding" ? "ok" : state.hover === "refused" ? "bad" : state.hover === "waiting" ? "warn" : "";
+  const hoverLabel = {
+    idle: "HOVER IDLE",
+    waiting: "HOVER WAITING",
+    holding: "HOVERING",
+    refused: "HOVER REFUSED",
+  }[state.hover] || "HOVER —";
+  setPill("pillHover", hoverLabel, hoverCls);
+  const hoverStatus = $("hoverStatus");
+  if (hoverStatus) hoverStatus.textContent = state.hoverNote;
+  const hoverBtn = $("btnHover");
+  if (hoverBtn) {
+    hoverBtn.textContent = state.hover === "holding" ? "HOVERING" : state.hover === "waiting" ? "HOVER…" : "Hover";
+    hoverBtn.className = state.hover === "holding" ? "go holding" : state.hover === "refused" ? "warn" : "go";
+  }
   setPill("pillLink", live ? "LINK OK" : "LINK DOWN", live ? "ok" : "bad");
   setPill("pillMode", `MODE ${MODE_NAMES[state.mode] || "—"}`, live ? "ok" : "");
   setPill("pillArmed", state.armed ? "ARMED" : "DISARMED", state.armed ? "warn" : "");
-  setPill("pillGps", `GPS ${state.sats} sat / fix ${state.gpsFix}`, state.gpsFix >= 3 ? "ok" : "warn");
+  if (hasGpsFix()) {
+    setPill("pillGps", `GPS ${state.sats} sat / fix ${state.gpsFix}`, "ok");
+  } else if (hasEkfPosition()) {
+    setPill("pillGps", `LIDAR pos  N ${state.north.toFixed(1)} E ${state.east.toFixed(1)}`, "ok");
+  } else {
+    setPill("pillGps", "NO POS", "warn");
+  }
   const batt = state.batteryV == null ? "BATT —" : `BATT ${state.batteryV.toFixed(1)} V  ${state.batteryPct}%`;
   setPill("pillBatt", batt, (state.batteryPct ?? 100) < 25 ? "bad" : "ok");
 
@@ -711,6 +923,8 @@ function renderStatus() {
     ["Vel D", `${msToCms(state.vd).toFixed(1)} cm/s`],
     ["Mission", `#${state.missionSeq}`],
     ["EKF", state.ekf == null ? "—" : `0x${state.ekf.toString(16)}`],
+    ["Flow q", state.flowQuality == null ? "—" : String(state.flowQuality)],
+    ["Range", state.rangeM == null ? "—" : `${state.rangeM.toFixed(2)} m`],
   ];
   $("telemList").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 }
@@ -866,7 +1080,12 @@ function connect() {
       return;
     }
     if (payload.type === "mavlink") onMavlink(payload);
-    if (payload.type === "relay_error" || payload.type === "gcs_error") log(payload.error);
+    if (payload.type === "relay_error" || payload.type === "gcs_error") {
+      log(payload.error);
+      if (/SET_GPS_GLOBAL_ORIGIN is not allowed/.test(payload.error || "")) {
+        state.originUnsupported = true;
+      }
+    }
   };
   ws.onclose = () => {
     if (state.ws !== ws) return;
@@ -887,8 +1106,16 @@ function bind() {
 
   $("btnArm").onclick = () => arm(false);
   $("btnDisarm").onclick = () => disarm(false);
+  $("btnAbort").onclick = () => abortFlight();
+  $("btnAbortPanel").onclick = () => abortFlight();
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    abortFlight();
+  });
   $("btnSetMode").onclick = () => setMode(modeSelect.value);
   $("btnTakeoff").onclick = takeoff;
+  $("btnHover").onclick = hover;
   $("btnLoiter").onclick = () => {
     if (!state.armed) { showError("Loiter refused: arm and take off first."); return; }
     clearError();
@@ -929,8 +1156,9 @@ function bind() {
     log(`Speed command ${speedCms} cm/s`);
   };
   $("btnHome").onclick = () => {
-    if (state.lat == null || state.gpsFix < 3) {
-      showError("Set home refused: wait until GPS has a 3D fix.");
+    if (!hasPosition()) {
+      ensureEkfOrigin();
+      showError(positionWaitMessage("Set home refused"));
       return;
     }
     clearError();
@@ -1003,14 +1231,7 @@ function bind() {
   $("btnClearTrail").onclick = () => {
     state.trail = [];
   };
-  $("btnHold").onclick = () => {
-    stopVelocityStream();
-    if (!state.armed || state.altRel < 1) {
-      showError("Hold refused: arm, set GUIDED, and take off first.");
-      return;
-    }
-    if (state.lat != null) guidedGoto(state.lat, state.lon, state.altRel);
-  };
+  $("btnHold").onclick = hover;
   $("btnParamRefresh").onclick = () => send("PARAM_REQUEST_LIST", {
     target_system: state.targetSystem, target_component: state.targetComponent,
   });
@@ -1083,14 +1304,8 @@ function bind() {
     const scale = mapScale(rect.width, rect.height);
     const east = state.east + (x - rect.width / 2) / scale;
     const north = state.north + (rect.height / 2 - y) / scale;
-    const target = neToLatLon(north, east);
-    if (!target) {
-      showError("Map move refused: wait until GPS position is available.");
-      return;
-    }
-    const [lat, lon] = target;
     const alt = Math.max(state.altRel || 0, Number($("takeoffAlt").value) || 5);
-    guidedGoto(lat, lon, alt);
+    guidedGotoNed(north, east, alt);
   });
 
   const pad = $("velPad");
@@ -1128,4 +1343,5 @@ setInterval(heartbeat, 1000);
 setInterval(sendVelocity, 100);
 setInterval(() => {
   if (state.connected && state.homeLat == null) requestHome();
+  if (state.connected && !hasGpsFix()) ensureEkfOrigin();
 }, 2000);

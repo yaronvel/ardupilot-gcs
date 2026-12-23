@@ -2,3 +2,5 @@ fastapi
 uvicorn
 websockets
 pymavlink
+numpy
+pyserial
