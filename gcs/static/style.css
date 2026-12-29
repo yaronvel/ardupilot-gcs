@@ -55,6 +55,22 @@ h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: 
 .pill.bad { background: #3a1c1c; color: var(--red); }
 .pill.warn { background: #3a2e14; color: var(--amber); }
 
+.xyz-live {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  margin: 12px 12px 0; padding: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.xyz-tools {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.xyz-tools span { color: var(--muted); font-size: 12px; }
+.xyz-group h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.xyz-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.xyz-live .xyz-row div { background: #121922; border-radius: 8px; padding: 10px 12px; }
+.xyz-live span { display: block; color: var(--muted); font-size: 12px; }
+.xyz-live b { display: block; margin-top: 2px; font-size: 32px; font-variant-numeric: tabular-nums; }
+.xyz-live .vel-row { margin-top: 8px; }
+.xyz-live .vel-row b { font-size: 22px; }
 .layout { display: grid; grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(260px, 300px); gap: 12px; padding: 12px; }
 .commands button, .commands select, .commands input { width: 100%; }
 .commands .row button, .commands .row input, .commands .row label { width: auto; flex: 1; }
@@ -85,6 +101,10 @@ h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.08em; text-transform: 
 .telem-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
 .telem-mini div { background: #121922; border-radius: 8px; padding: 8px; }
 .telem-mini span { display: block; color: var(--muted); font-size: 11px; }
+.lio-live { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.lio-live div { background: #121922; border-radius: 8px; padding: 8px; }
+.lio-live span { display: block; color: var(--muted); font-size: 11px; }
+.lio-live b { font-variant-numeric: tabular-nums; font-weight: 600; }
 .telem { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 0; }
 .telem dt { color: var(--muted); font-size: 11px; }
 .telem dd { margin: 0 0 6px; font-variant-numeric: tabular-nums; }
@@ -98,4 +118,11 @@ td input { width: 100%; }
 
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .xyz-live { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .xyz-row { grid-template-columns: 1fr; }
+  .xyz-live b { font-size: 28px; }
 }

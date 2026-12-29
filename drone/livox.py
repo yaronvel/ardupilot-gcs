@@ -58,6 +58,7 @@ class Mid360SClient:
         self.imu_queue: deque[tuple[float, tuple[float, float, float], tuple[float, float, float]]] = deque(maxlen=2000)
         self.scan_queue: deque = deque(maxlen=8)
         self.scan_frame: int | None = None
+        self.scan_started: float | None = None
         self.scan_points: list[tuple[float, float, float]] = []
         self.lock = threading.Lock()
 
@@ -166,12 +167,18 @@ class Mid360SClient:
             with self.lock:
                 self.point_packets += 1
                 self.point_count += len(parsed.points)
-                if self.scan_frame is None:
+                now = time.time()
+                if self.scan_started is None:
+                    self.scan_started = now
                     self.scan_frame = parsed.frame_cnt
-                elif parsed.frame_cnt != self.scan_frame:
-                    if self.scan_points:
-                        self.scan_queue.append(np_scan(self.scan_points))
+                # Mid-360S point packets can keep frame_cnt at 0, so close a
+                # scan on a frame change or after 100 ms.
+                frame_done = parsed.frame_cnt != self.scan_frame
+                time_done = now - self.scan_started >= 0.10
+                if (frame_done or time_done) and self.scan_points:
+                    self.scan_queue.append(np_scan(self.scan_points))
                     self.scan_points = []
+                    self.scan_started = now
                     self.scan_frame = parsed.frame_cnt
                 for x, y, z, reflectivity, _tag in parsed.points:
                     self.last_points.append((x, y, z, reflectivity))

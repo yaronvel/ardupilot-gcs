@@ -19,6 +19,15 @@ MAX_MATCH_POINTS = 700
 MAX_MAP_POINTS_PER_VOXEL = 16
 MAP_VOXEL = 0.10
 MAX_MAPPING_POINTS = 2400
+MAX_MATCH_RESIDUAL_M = 0.40
+MAX_SCAN_CORRECTION_M = 0.35
+MAX_SCAN_STEP_M = 0.10
+MAX_SCAN_ROT_RAD = 0.08
+MAX_SPEED_M_S = 6.0
+MAX_MEDIAN_RESIDUAL_M = 0.15
+MAX_MATCH_FAILURES = 8
+MAX_REACQUIRE_MOVE_M = 0.35
+VELOCITY_CORRECTION_GAIN = 0.20
 
 
 def skew(v: np.ndarray) -> np.ndarray:
@@ -107,17 +116,22 @@ class FastLIO2:
         self.last_imu_t: float | None = None
         self.last_scan_t: float | None = None
         self.last_scan_p = np.zeros(3)
+        self.last_scan_R = np.eye(3)
+        self.last_acc = np.zeros(3)
+        self.last_gyro = np.zeros(3)
         self.init_acc: list[np.ndarray] = []
         self.init_gyr: list[np.ndarray] = []
         self.lock = threading.Lock()
         self.updates = 0
+        self.match_failures = 0
+        self.last_matched = False
         self.mapping_voxels: dict[tuple[int, int, int], np.ndarray] = {}
 
     def pose(self) -> dict:
         with self.lock:
             yaw = math.atan2(self.R[1, 0], self.R[0, 0])
             return {
-                "valid": self.initialized and self.map_ready,
+                "valid": self.initialized and self.map_ready and self.match_failures < MAX_MATCH_FAILURES,
                 "x": float(self.p[0]),
                 "y": float(self.p[1]),
                 "z": float(self.p[2]),
@@ -126,6 +140,8 @@ class FastLIO2:
                 "vz": float(self.v[2]),
                 "yaw": yaw,
                 "updates": self.updates,
+                "match_failures": self.match_failures,
+                "last_matched": self.last_matched,
                 "map_points": len(self.mapping_voxels),
             }
 
@@ -173,15 +189,46 @@ class FastLIO2:
                 self._insert_mapping_locked((self.R @ mapping_pts.T).T + self.p)
                 self.map_ready = True
                 self.last_scan_p = self.p.copy()
+                self.last_scan_R = self.R.copy()
                 self.last_scan_t = time.time()
                 self.updates += 1
                 return
-            matched = self._update_locked(pts)
-            if matched:
+            predicted_p = self.p.copy()
+            predicted_R = self.R.copy()
+            predicted_v = self.v.copy()
+            accepted = self._accept_scan_locked(pts, predicted_p)
+            reacquired = False
+            imu_move = float(np.linalg.norm(predicted_p - self.last_scan_p))
+            if not accepted and imu_move <= MAX_REACQUIRE_MOVE_M:
+                # IMU says the drone barely moved, so the scan should still
+                # fit the last pose the lidar agreed with.
+                self.p = self.last_scan_p.copy()
+                self.R = self.last_scan_R.copy()
+                accepted = self._accept_scan_locked(pts, self.last_scan_p)
+                reacquired = accepted
+            self.last_matched = accepted
+            if accepted:
+                self.match_failures = 0
                 world = (self.R @ pts.T).T + self.p
                 self.map.insert(world[::2])
                 self._insert_mapping_locked((self.R @ mapping_pts.T).T + self.p)
-                self._refresh_velocity_locked()
+                if reacquired:
+                    self._refresh_velocity_locked(self.last_scan_p.copy(), np.zeros(3))
+                else:
+                    self._refresh_velocity_locked(predicted_p, predicted_v)
+            else:
+                # Keep the IMU prediction so a manual move still advances.
+                # If the IMU also says the drone is still, bleed velocity so
+                # the next scan can lock again.
+                self.match_failures += 1
+                self.p = predicted_p
+                self.R = predicted_R
+                self.v = predicted_v
+                if self._imu_still_locked():
+                    self.v *= 0.3
+                speed = float(np.linalg.norm(self.v))
+                if speed > MAX_SPEED_M_S:
+                    self.v *= MAX_SPEED_M_S / speed
             self.updates += 1
 
     def mapped_points_lio(self) -> np.ndarray:
@@ -211,12 +258,17 @@ class FastLIO2:
         y_axis = np.cross(z_axis, x_hint)
         y_axis /= np.linalg.norm(y_axis)
         x_axis = np.cross(y_axis, z_axis)
-        self.R = orthonormalize(np.column_stack((x_axis, y_axis, z_axis)))
-        self.g = np.array((0.0, 0.0, -GRAVITY))
+        # Columns are the world axes in the body frame, so this matrix is
+        # world-to-body. Propagation and point transforms need body-to-world.
+        world_to_body = orthonormalize(np.column_stack((x_axis, y_axis, z_axis)))
+        self.R = world_to_body.T
+        self.g = np.array((0.0, 0.0, -norm))
         self.initialized = True
         self.last_imu_t = None
 
     def _propagate_locked(self, gyro: np.ndarray, acc: np.ndarray, dt: float) -> None:
+        self.last_gyro = gyro
+        self.last_acc = acc
         omega = gyro - self.bg
         acc_body = acc - self.ba
         acc_world = self.R @ acc_body + self.g
@@ -236,7 +288,7 @@ class FastLIO2:
                     continue
                 normal, center = plane
                 residual = float(normal @ (pw - center))
-                if abs(residual) > 0.45:
+                if abs(residual) > MAX_MATCH_RESIDUAL_M:
                     continue
                 j_rot = -normal @ self.R @ skew(pb)
                 jacobians.append(np.concatenate((normal, j_rot)))
@@ -250,28 +302,65 @@ class FastLIO2:
                 delta, *_ = np.linalg.lstsq(H, -r, rcond=None)
             except np.linalg.LinAlgError:
                 return matched_any
-            delta[:3] = np.clip(delta[:3], -0.20, 0.20)
-            delta[3:] = np.clip(delta[3:], -0.12, 0.12)
+            delta[:3] = np.clip(delta[:3], -MAX_SCAN_STEP_M, MAX_SCAN_STEP_M)
+            delta[3:] = np.clip(delta[3:], -MAX_SCAN_ROT_RAD, MAX_SCAN_ROT_RAD)
             self.p = self.p + delta[:3]
             self.R = orthonormalize(self.R @ exp_so3(delta[3:]))
             if float(np.linalg.norm(delta)) < 1e-4:
                 break
         return matched_any
 
-    def _refresh_velocity_locked(self) -> None:
+    def _match_quality_locked(self, points_body: np.ndarray) -> bool:
+        world = (self.R @ points_body.T).T + self.p
+        residuals: list[float] = []
+        considered = 0
+        for pw in world:
+            plane = self.map.plane(pw)
+            if plane is None:
+                continue
+            considered += 1
+            normal, center = plane
+            residual = abs(float(normal @ (pw - center)))
+            if residual <= MAX_MATCH_RESIDUAL_M:
+                residuals.append(residual)
+        if len(residuals) < 25:
+            return False
+        if considered and len(residuals) < 0.35 * considered:
+            return False
+        return float(np.median(np.asarray(residuals))) <= MAX_MEDIAN_RESIDUAL_M
+
+    def _accept_scan_locked(self, points_body: np.ndarray, predicted_p: np.ndarray) -> bool:
+        if not self._update_locked(points_body):
+            return False
+        correction = float(np.linalg.norm(self.p - predicted_p))
+        return correction <= MAX_SCAN_CORRECTION_M and self._match_quality_locked(points_body)
+
+    def _refresh_velocity_locked(self, predicted_p: np.ndarray, predicted_v: np.ndarray) -> None:
         now = time.time()
-        if self.last_scan_t is not None:
-            dt = now - self.last_scan_t
-            if 0.02 < dt < 0.6:
-                measured = (self.p - self.last_scan_p) / dt
-                self.v = 0.35 * self.v + 0.65 * measured
+        dt = 0.10 if self.last_scan_t is None else now - self.last_scan_t
+        if dt < 0.02 or dt > 0.6:
+            dt = 0.10
+        # Apply only part of the lidar correction to velocity. Using the full
+        # correction / dt turned a few centimetres of Z noise into metres/second.
+        self.v = predicted_v + VELOCITY_CORRECTION_GAIN * (self.p - predicted_p) / dt
+        speed = float(np.linalg.norm(self.v))
+        if speed > MAX_SPEED_M_S:
+            self.v *= MAX_SPEED_M_S / speed
         self.last_scan_p = self.p.copy()
+        self.last_scan_R = self.R.copy()
         self.last_scan_t = now
+
+    def _imu_still_locked(self) -> bool:
+        gyro_norm = float(np.linalg.norm(self.last_gyro - self.bg))
+        acc_norm = float(np.linalg.norm(self.last_acc))
+        gravity = float(np.linalg.norm(self.g))
+        return gyro_norm <= 0.08 and abs(acc_norm - gravity) <= 0.8
 
 
 class FastLIO2Runner:
-    def __init__(self, lidar) -> None:
+    def __init__(self, lidar, mount_R: np.ndarray | None = None) -> None:
         self.lidar = lidar
+        self.mount_R = np.eye(3) if mount_R is None else np.asarray(mount_R, dtype=np.float64)
         self.lio = FastLIO2()
         self.running = True
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -281,10 +370,15 @@ class FastLIO2Runner:
         while self.running:
             imu_batch, scans = self.lidar.drain_lio_inputs()
             for timestamp_s, gyro, accel in imu_batch:
-                self.lio.add_imu(timestamp_s, gyro, accel)
+                gyro_body = self.mount_R @ np.asarray(gyro, dtype=np.float64)
+                accel_body = self.mount_R @ np.asarray(accel, dtype=np.float64)
+                self.lio.add_imu(timestamp_s, tuple(gyro_body), tuple(accel_body))
             # Keep the newest scan if the estimator is behind.
             if scans:
-                self.lio.add_scan(scans[-1])
+                points = np.asarray(scans[-1], dtype=np.float64)
+                if points.size:
+                    points = (self.mount_R @ points.reshape(-1, 3).T).T
+                self.lio.add_scan(points)
             time.sleep(0.002)
 
     def pose(self) -> dict:

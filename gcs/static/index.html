@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ArduPilot GCS</title>
-  <link rel="stylesheet" href="/static/style.css?v=lidar1" />
+  <link rel="stylesheet" href="/static/style.css?v=liovel" />
 </head>
 <body>
   <header class="topbar">
@@ -21,6 +21,8 @@
         <span class="pill" id="pillMode">MODE —</span>
         <span class="pill" id="pillArmed">DISARMED</span>
         <span class="pill" id="pillGps">GPS —</span>
+        <span class="pill" id="pillLio">FAST-LIO —</span>
+        <span class="pill" id="pillEkf">EKF —</span>
         <span class="pill" id="pillHover">HOVER IDLE</span>
         <span class="pill" id="pillBatt">BATT —</span>
       </div>
@@ -28,6 +30,39 @@
     </div>
   </header>
   <div id="alertBanner" class="banner hidden" role="alert"></div>
+
+  <section class="xyz-live" id="xyzLive">
+    <div class="xyz-tools">
+      <button id="btnLioRestart" type="button">Reboot FAST-LIO</button>
+      <span id="lioRestartStatus">Hold the drone still, then reboot FAST-LIO to reset XYZ.</span>
+    </div>
+    <div class="xyz-group">
+      <h3>FAST-LIO, drone frame</h3>
+      <div class="xyz-row">
+        <div><span>X (m)</span><b id="estX">—</b></div>
+        <div><span>Y (m)</span><b id="estY">—</b></div>
+        <div><span>Z (m)</span><b id="estZ">—</b></div>
+      </div>
+      <div class="xyz-row vel-row">
+        <div><span>VX (m/s)</span><b id="estVx">—</b></div>
+        <div><span>VY (m/s)</span><b id="estVy">—</b></div>
+        <div><span>VZ (m/s)</span><b id="estVz">—</b></div>
+      </div>
+    </div>
+    <div class="xyz-group">
+      <h3>EKF, drone frame</h3>
+      <div class="xyz-row">
+        <div><span>X (m)</span><b id="ekfX">—</b></div>
+        <div><span>Y (m)</span><b id="ekfY">—</b></div>
+        <div><span>Z (m)</span><b id="ekfZ">—</b></div>
+      </div>
+      <div class="xyz-row vel-row">
+        <div><span>VX (m/s)</span><b id="ekfVx">—</b></div>
+        <div><span>VY (m/s)</span><b id="ekfVy">—</b></div>
+        <div><span>VZ (m/s)</span><b id="ekfVz">—</b></div>
+      </div>
+    </div>
+  </section>
 
   <main class="layout">
     <section class="panel commands">
@@ -48,7 +83,7 @@
         <button id="btnTakeoff" class="go">Takeoff</button>
         <button id="btnHover" class="go">Hover</button>
       </div>
-      <p id="hoverStatus" class="hint">Hover idle. The button turns HOVERING only after the vehicle accepts GUIDED.</p>
+      <p id="hoverStatus" class="hint">Hover idle. Hover holds the position from the moment you click Hover. If Hover fails, the error stays on screen and the button does not switch to HOVERING.</p>
       <div class="row triple">
         <button id="btnLoiter">Loiter</button>
         <button id="btnRtl" class="warn">RTL</button>
@@ -70,7 +105,7 @@
         <button id="btnHome">Set home here</button>
         <button id="btnReboot" class="danger">Reboot FC</button>
       </div>
-      <p class="hint">ABORT / STOP ENGINES force-disarms immediately, even in the air, and cancels every other command. Esc does the same. To fly: wait until the pill says LIDAR pos, arm, set GUIDED, take off, then click Hover or the map. The Pi sends lidar XYZ to ArduPilot. This page still owns arm, takeoff, hover, and the other flight commands. Hold N / W / E / S to move, then release. After Land, Arm switches out of LAND first because LAND cannot arm. Failed commands show a red error banner. Set speed only changes cruise speed; it does not start a move.</p>
+      <p class="hint">ABORT / STOP ENGINES force-disarms immediately, even in the air, and cancels every other command. Esc does the same. To fly: wait until the pill says FAST-LIO pos, arm, set GUIDED, take off, then click Hover or the map. The Pi sends official FAST-LIO XYZ to ArduPilot. Flight tilt is fixed at X -20° and Y 0°. This page still owns arm, takeoff, hover, and the other flight commands. Hold N / W / E / S to move, then release. After Land, Arm switches out of LAND first because LAND cannot arm. Failed commands show a red error banner. Set speed only changes cruise speed; it does not start a move.</p>
       <h2>Velocity</h2>
       <label>Frame
         <select id="velFrame">
@@ -136,6 +171,12 @@
           <div><span>HOME</span><b id="tHome">0 m</b></div>
         </div>
       </div>
+      <div class="lio-live">
+        <div><span>Official FAST-LIO, drone frame</span><b id="lioPose">waiting</b></div>
+        <div><span>EKF position, drone frame</span><b id="ekfPose">waiting</b></div>
+        <div><span>EKF position, NED</span><b id="ekfNed">waiting</b></div>
+        <div><span>Fixed mount tilt</span><b id="lioMount">X -20.0°   Y 0.0°</b></div>
+      </div>
     </section>
 
     <section class="panel side">
@@ -178,6 +219,6 @@
     <pre id="log"></pre>
   </section>
 
-  <script src="/static/app.js?v=lidar1"></script>
+  <script src="/static/app.js?v=fcreboot"></script>
 </body>
 </html>

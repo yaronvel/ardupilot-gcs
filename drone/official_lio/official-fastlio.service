@@ -1,0 +1,16 @@
+[Unit]
+Description=Official FAST-LIO Livox pose
+After=docker.service NetworkManager.service
+Requires=docker.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/bin/bash -c 'for i in $(seq 1 30); do ip -4 addr show eth0 | grep -q "192.168.1.5" && exit 0; sleep 1; done; echo "eth0 192.168.1.5 not ready"; exit 1'
+ExecStart=/usr/bin/docker start official-fastlio
+ExecStop=/usr/bin/docker stop official-fastlio
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
