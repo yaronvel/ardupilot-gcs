@@ -80,7 +80,7 @@ const state = {
   lastLocalAt: 0,
   streamsRequestedAt: 0,
   vn: 0, ve: 0, vd: 0,
-  lio: { valid: false, pose: { valid: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, mount: { roll: 0, pitch: -20, yaw: 180 } },
+  lio: { valid: false, pose: { valid: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, mount: { roll: 0, pitch: -20, yaw: 0 } },
   lioRestarting: false,
   roll: 0, pitch: 0, yaw: 0,
   heading: 0, gs: 0, vs: 0,
@@ -1578,7 +1578,7 @@ async function refreshLio() {
     state.lio = {
       valid: false,
       pose: { valid: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
-      mount: { roll: 0, pitch: -20, yaw: 180 },
+      mount: { roll: 0, pitch: -20, yaw: 0 },
     };
   }
 }

@@ -14,4 +14,4 @@ fi
 python3 /opt/official_lio/bridge.py --host 0.0.0.0 --port 8091 \
   --mount-roll 0 \
   --mount-pitch -20 \
-  --mount-yaw 180
+  --mount-yaw 0

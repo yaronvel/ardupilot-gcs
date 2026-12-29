@@ -33,6 +33,7 @@ from drone.mount import (
     DEFAULT_MOUNT_YAW_DEG,
     mount_rotation,
     tilt_from_accel,
+    tilt_from_fc_accel,
 )
 from livox.protocol import DEV_TYPE_MID360S
 
@@ -55,7 +56,7 @@ PAGE = """<!DOCTYPE html>
     :root { --bg:#10141a; --panel:#18202a; --line:#2b3848; --text:#e7eef6; --muted:#8ea0b5; --cyan:#3ec6d8; --green:#3dcc8a; --amber:#e0b14a; --red:#e15b5b; }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", sans-serif; }
-    main { max-width: 820px; margin: 0 auto; padding: 20px 16px 32px; }
+    main { max-width: 920px; margin: 0 auto; padding: 20px 16px 32px; }
     h1 { margin: 0 0 6px; font-size: 22px; }
     h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
     p { color: var(--muted); }
@@ -84,9 +85,33 @@ PAGE = """<!DOCTYPE html>
     <p>Engines stay off. Tilt uses the lidar IMU while the drone is level and still. Distance uses the lidar pose between Start and End.</p>
     <div class="pills">
       <span class="pill" id="pillImu">WAITING FOR IMU</span>
+      <span class="pill" id="pillFcImu">WAITING FOR FC IMU</span>
       <span class="pill" id="pillStill">STILL —</span>
       <span class="pill" id="pillPose">WAITING FOR POSE</span>
     </div>
+
+    <section class="panel">
+      <h2>IMU acceleration</h2>
+      <p>Lidar values are in the lidar frame, in g. Flight-controller values are RAW_IMU in the body frame: X forward, Y right, Z down, also in g.</p>
+      <div class="grid">
+        <div>
+          <h2>Lidar IMU</h2>
+          <div class="grid3">
+            <div class="card"><span>X (g)</span><b id="lidarAx">—</b></div>
+            <div class="card"><span>Y (g)</span><b id="lidarAy">—</b></div>
+            <div class="card"><span>Z (g)</span><b id="lidarAz">—</b></div>
+          </div>
+        </div>
+        <div>
+          <h2>FC IMU</h2>
+          <div class="grid3">
+            <div class="card"><span>X (g)</span><b id="fcAx">—</b></div>
+            <div class="card"><span>Y (g)</span><b id="fcAy">—</b></div>
+            <div class="card"><span>Z (g)</span><b id="fcAz">—</b></div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section class="panel">
       <h2>Heading</h2>
@@ -99,10 +124,18 @@ PAGE = """<!DOCTYPE html>
 
     <section class="panel">
       <h2>Tilt</h2>
-      <p>Hold the drone level and still, then measure. X tilt is pitch: positive lifts the lidar +X axis. Y tilt is roll: positive lifts the lidar left side.</p>
+      <p>Hold the drone level and still, then measure. Lidar X tilt is pitch: positive lifts the lidar +X axis. Lidar Y tilt is roll: positive lifts the lidar left side. FC accel pitch and roll are gravity angles from RAW_IMU. MAVLink ATTITUDE pitch and roll are the flight controller values in degrees, with no sign change.</p>
       <div class="grid">
-        <div class="card"><span>Live X tilt, pitch</span><b id="livePitch">—</b></div>
-        <div class="card"><span>Live Y tilt, roll</span><b id="liveRoll">—</b></div>
+        <div class="card"><span>Lidar X tilt, pitch</span><b id="livePitch">—</b></div>
+        <div class="card"><span>Lidar Y tilt, roll</span><b id="liveRoll">—</b></div>
+      </div>
+      <div class="grid">
+        <div class="card"><span>FC accel pitch</span><b id="fcPitch">—</b></div>
+        <div class="card"><span>FC accel roll</span><b id="fcRoll">—</b></div>
+      </div>
+      <div class="grid">
+        <div class="card"><span>MAVLink ATTITUDE pitch</span><b id="attPitch">—</b></div>
+        <div class="card"><span>MAVLink ATTITUDE roll</span><b id="attRoll">—</b></div>
       </div>
       <div class="row">
         <button id="btnTilt" type="button">Measure tilt</button>
@@ -147,6 +180,9 @@ PAGE = """<!DOCTYPE html>
     function fmtM(value) {
       return value.toFixed(3);
     }
+    function fmtG(value) {
+      return `${value >= 0 ? "+" : ""}${value.toFixed(3)}`;
+    }
 
     let wasRestarting = false;
 
@@ -154,6 +190,7 @@ PAGE = """<!DOCTYPE html>
       const response = await fetch("/api/live");
       const data = await response.json();
       const imu = document.getElementById("pillImu");
+      const fcImu = document.getElementById("pillFcImu");
       const still = document.getElementById("pillStill");
       const posePill = document.getElementById("pillPose");
       const restart = data.restart || {};
@@ -181,6 +218,35 @@ PAGE = """<!DOCTYPE html>
         still.className = data.still ? "pill ok" : "pill bad";
         document.getElementById("livePitch").textContent = fmtDeg(data.pitch);
         document.getElementById("liveRoll").textContent = fmtDeg(data.roll);
+        if (data.accel) {
+          document.getElementById("lidarAx").textContent = fmtG(data.accel[0]);
+          document.getElementById("lidarAy").textContent = fmtG(data.accel[1]);
+          document.getElementById("lidarAz").textContent = fmtG(data.accel[2]);
+        }
+      }
+      if (data.fc_imu && data.fc_imu.valid) {
+        fcImu.textContent = "FC IMU";
+        fcImu.className = "pill ok";
+        document.getElementById("fcAx").textContent = fmtG(data.fc_imu.accel[0]);
+        document.getElementById("fcAy").textContent = fmtG(data.fc_imu.accel[1]);
+        document.getElementById("fcAz").textContent = fmtG(data.fc_imu.accel[2]);
+        document.getElementById("fcPitch").textContent = fmtDeg(data.fc_imu.pitch);
+        document.getElementById("fcRoll").textContent = fmtDeg(data.fc_imu.roll);
+      } else {
+        fcImu.textContent = "WAITING FOR FC IMU";
+        fcImu.className = "pill warn";
+        document.getElementById("fcAx").textContent = "—";
+        document.getElementById("fcAy").textContent = "—";
+        document.getElementById("fcAz").textContent = "—";
+        document.getElementById("fcPitch").textContent = "—";
+        document.getElementById("fcRoll").textContent = "—";
+      }
+      if (data.fc_attitude && data.fc_attitude.valid) {
+        document.getElementById("attPitch").textContent = fmtDeg(data.fc_attitude.pitch);
+        document.getElementById("attRoll").textContent = fmtDeg(data.fc_attitude.roll);
+      } else {
+        document.getElementById("attPitch").textContent = "—";
+        document.getElementById("attRoll").textContent = "—";
       }
       if (restart.restarting) {
         posePill.textContent = "RESTARTING";
@@ -308,10 +374,36 @@ class Calibrator:
         self.restarting = False
         self.restart_error: str | None = None
         self.last_log = 0.0
+        self.fc_imu: dict | None = None
+        self.fc_imu_at = 0.0
+        self.fc_attitude: dict | None = None
+        self.fc_attitude_at = 0.0
 
     def add_imu(self, gyro: tuple[float, float, float], accel: tuple[float, float, float]) -> None:
         with self.lock:
             self.samples.append((time.time(), gyro, accel))
+
+    def set_fc_imu(self, accel_g: tuple[float, float, float]) -> None:
+        with self.lock:
+            pitch, roll = tilt_from_fc_accel(*accel_g)
+            self.fc_imu = {
+                "valid": True,
+                "accel": [float(accel_g[0]), float(accel_g[1]), float(accel_g[2])],
+                "pitch": float(pitch),
+                "roll": float(roll),
+            }
+            self.fc_imu_at = time.time()
+
+    def set_fc_attitude(self, roll_rad: float, pitch_rad: float, yaw_rad: float) -> None:
+        with self.lock:
+            # MAVLink ATTITUDE is radians. Show degrees only; keep the FC signs.
+            self.fc_attitude = {
+                "valid": True,
+                "roll": math.degrees(float(roll_rad)),
+                "pitch": math.degrees(float(pitch_rad)),
+                "yaw": math.degrees(float(yaw_rad)),
+            }
+            self.fc_attitude_at = time.time()
 
     def set_pose(self, pose: dict) -> None:
         with self.lock:
@@ -343,12 +435,20 @@ class Calibrator:
             restarting = self.restarting
             restart_error = self.restart_error
             sample = self.samples[-1] if self.samples else None
+            fc_imu = dict(self.fc_imu) if self.fc_imu and (time.time() - self.fc_imu_at) < 1.0 else None
+            fc_attitude = (
+                dict(self.fc_attitude)
+                if self.fc_attitude and (time.time() - self.fc_attitude_at) < 1.0
+                else None
+            )
         payload = {
             "have_imu": sample is not None,
             "source": source,
             "pose": pose,
             "distance": {"measuring": measuring},
             "restart": {"restarting": restarting, "error": restart_error},
+            "fc_imu": fc_imu or {"valid": False, "accel": [0.0, 0.0, 0.0], "pitch": 0.0, "roll": 0.0},
+            "fc_attitude": fc_attitude or {"valid": False, "roll": 0.0, "pitch": 0.0, "yaw": 0.0},
         }
         if sample is None:
             return payload
@@ -450,6 +550,89 @@ class Calibrator:
         }
 
 
+def start_fc_imu(cal: Calibrator, relay_host: str, relay_port: int) -> None:
+    def loop() -> None:
+        while True:
+            sock = None
+            try:
+                sock = socket.create_connection((relay_host, relay_port), timeout=5)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                sock.settimeout(0.5)
+                buf = b""
+                hello = None
+                last_request = 0.0
+                while True:
+                    now = time.time()
+                    if hello is not None and now - last_request >= 5.0:
+                        target_system = hello.get("target_system") or 1
+                        target_component = hello.get("target_component") or 1
+                        for msg_id, interval_us in ((27, 50000), (30, 50000)):
+                            request = {
+                                "type": "send",
+                                "msg": "COMMAND_LONG",
+                                "fields": {
+                                    "target_system": target_system,
+                                    "target_component": target_component,
+                                    "command": 511,
+                                    "confirmation": 0,
+                                    "param1": msg_id,
+                                    "param2": interval_us,
+                                    "param3": 0,
+                                    "param4": 0,
+                                    "param5": 0,
+                                    "param6": 0,
+                                    "param7": 0,
+                                },
+                            }
+                            sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+                        last_request = now
+                    try:
+                        chunk = sock.recv(8192)
+                    except socket.timeout:
+                        continue
+                    if not chunk:
+                        raise RuntimeError("relay closed the connection")
+                    buf += chunk
+                    while b"\n" in buf:
+                        raw, buf = buf.split(b"\n", 1)
+                        if not raw.strip():
+                            continue
+                        payload = json.loads(raw.decode("utf-8"))
+                        if payload.get("type") == "hello":
+                            hello = payload
+                            last_request = 0.0
+                            continue
+                        fields = payload.get("fields") or {}
+                        if payload.get("msg") == "ATTITUDE":
+                            cal.set_fc_attitude(
+                                float(fields.get("roll", 0.0)),
+                                float(fields.get("pitch", 0.0)),
+                                float(fields.get("yaw", 0.0)),
+                            )
+                            continue
+                        if payload.get("msg") != "RAW_IMU":
+                            continue
+                        # ArduPilot RAW_IMU acceleration is milli-g.
+                        cal.set_fc_imu(
+                            (
+                                float(fields.get("xacc", 0.0)) / 1000.0,
+                                float(fields.get("yacc", 0.0)) / 1000.0,
+                                float(fields.get("zacc", 0.0)) / 1000.0,
+                            )
+                        )
+            except Exception as exc:
+                print(f"[calibrate] FC IMU unavailable: {exc}", flush=True)
+                time.sleep(1.0)
+            finally:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def start_fake(cal: Calibrator, pitch_deg: float, roll_deg: float) -> None:
     pitch = math.radians(pitch_deg)
     roll = math.radians(roll_deg)
@@ -462,6 +645,7 @@ def start_fake(cal: Calibrator, pitch_deg: float, roll_deg: float) -> None:
     def loop() -> None:
         while True:
             cal.add_imu((0.0, 0.0, 0.0), (ax, ay, az))
+            cal.set_fc_imu((0.0, 0.0, -1.0))
             elapsed = time.time() - started
             cal.set_pose({"valid": True, "x": 0.20 * elapsed, "y": 0.0, "z": 0.0})
             time.sleep(0.005)
@@ -666,6 +850,8 @@ def main() -> None:
         help="Read pose from the official FAST-LIO bridge instead of the Python estimator",
     )
     parser.add_argument("--bridge-url", default="http://127.0.0.1:8091/api/lio")
+    parser.add_argument("--relay-host", default="127.0.0.1")
+    parser.add_argument("--relay-port", type=int, default=8765)
     parser.add_argument("--fake-pitch", type=float, default=-20.0)
     parser.add_argument("--fake-roll", type=float, default=0.0)
     args = parser.parse_args()
@@ -674,11 +860,16 @@ def main() -> None:
     lidar = None
     if args.fake:
         start_fake(cal, args.fake_pitch, args.fake_roll)
+        cal.set_fc_imu((0.0, 0.0, -1.0))
         print(f"[calibrate] fake IMU pitch={args.fake_pitch:.2f} roll={args.fake_roll:.2f}", flush=True)
     elif args.official_lio:
         print(f"[calibrate] official FAST-LIO bridge {args.bridge_url}", flush=True)
+        print(f"[calibrate] FC IMU from relay {args.relay_host}:{args.relay_port}", flush=True)
+        start_fc_imu(cal, args.relay_host, args.relay_port)
         start_official_lio(cal, args.bridge_url)
     else:
+        print(f"[calibrate] FC IMU from relay {args.relay_host}:{args.relay_port}", flush=True)
+        start_fc_imu(cal, args.relay_host, args.relay_port)
         host_ip = args.host_ip or guess_host_ip(args.lidar_ip)
         mount_r = mount_rotation(args.mount_roll, args.mount_pitch, args.mount_yaw)
         print(

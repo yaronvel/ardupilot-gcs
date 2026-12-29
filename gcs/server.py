@@ -27,7 +27,7 @@ RELAY_HOST = "127.0.0.1"
 RELAY_PORT = 8765
 LIO_URL = "http://127.0.0.1:8091/api/lio"
 LIO_RESTART_URL = "http://127.0.0.1:8092/api/lio/restart"
-FLIGHT_MOUNT = {"roll": 0.0, "pitch": -20.0, "yaw": 180.0}
+FLIGHT_MOUNT = {"roll": 0.0, "pitch": -20.0, "yaw": 0.0}
 
 
 @app.get("/")

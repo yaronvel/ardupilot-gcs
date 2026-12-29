@@ -222,7 +222,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8091)
     parser.add_argument("--mount-roll", type=float, default=0.0)
     parser.add_argument("--mount-pitch", type=float, default=-20.0)
-    parser.add_argument("--mount-yaw", type=float, default=180.0)
+    parser.add_argument("--mount-yaw", type=float, default=0.0)
     args = parser.parse_args()
 
     rclpy.init()

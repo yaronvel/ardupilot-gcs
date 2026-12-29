@@ -78,7 +78,7 @@ python relay/relay.py --master /dev/ttyAMA0 --baud 921600 --port 8765
 python drone/pose_feed.py --lidar-ip 192.168.1.146 --host-ip 192.168.1.5
 ```
 
-The Mid-360S on this drone is mounted with its cable toward the nose, so the lidar +X axis faces the tail. That finned +X side is also the low side, about 20 degrees down. The pose feed defaults match that mount: `--mount-roll 0 --mount-pitch -20 --mount-yaw 180`. Pitch is positive when lidar +X points up. Yaw is positive when lidar +X turns toward the drone's left. The feed rotates lidar points and IMU samples into the drone frame before FAST-LIO2, then gravity alignment levels any leftover tilt from startup.
+The Mid-360S flight mount is roll 0, pitch -20, yaw 0. Lidar +X is aligned with the drone nose and tilted down by 20 degrees. The pose feed defaults match that mount: `--mount-roll 0 --mount-pitch -20 --mount-yaw 0`. Pitch is positive when lidar +X points up. Yaw is positive when lidar +X turns toward the drone's left. The feed rotates lidar points and IMU samples into the drone frame before FAST-LIO2, then gravity alignment levels any leftover tilt from startup.
 
 To calibrate, stop the pose feed and open the calibrate page:
 
@@ -86,7 +86,7 @@ To calibrate, stop the pose feed and open the calibrate page:
 python drone/calibrate.py --lidar-ip 192.168.1.146 --host-ip 192.168.1.5
 ```
 
-Open [http://127.0.0.1:8090](http://127.0.0.1:8090). Hold the drone level and still, then click Measure tilt. The page reports X tilt as `--mount-pitch` and Y tilt as `--mount-roll`. `--mount-yaw` stays 180 for this cable direction. For distance, click Start, move the drone, then click End. The page reports ΔX, ΔY, ΔZ, and the distance between those two points.
+Open [http://127.0.0.1:8090](http://127.0.0.1:8090). Hold the drone level and still, then click Measure tilt. The page reports X tilt as `--mount-pitch` and Y tilt as `--mount-roll`. `--mount-yaw` stays 0 for this mount. For distance, click Start, move the drone, then click End. The page reports ΔX, ΔY, ΔZ, and the distance between those two points.
 
 Wait until the pose feed prints a steady NED position and the UI pill says `LIDAR pos`. Then use the same web UI to arm, take off, and hover.
 
